@@ -8,6 +8,7 @@ export const DEFAULT_RULES = {
   chamferMil: 16,
   minSignalWidthMil: 6,
   minPowerWidthMil: 20,
+  minClearanceMil: 6,
   minEdgeClearanceMil: 15,
   minComponentGapMil: 4,
   handSolderRecommendedGapMil: 39.37, // ~1 mm

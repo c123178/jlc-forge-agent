@@ -5,6 +5,8 @@ import { detectClient, doctor, formatValidate } from '../src/cli/lceda-cli.mjs';
 import { parseEprj3Project } from '../src/eprj3/parser.mjs';
 import { formatReviewMarkdown, reviewProject } from '../src/review/engine.mjs';
 import { formatRepairMarkdown, repairProject } from '../src/fixer/repair.mjs';
+import { listCatalogParts } from '../src/library/catalog.mjs';
+import { fetchLcscPartsFromClient } from '../src/library/lcsc-importer.mjs';
 
 function printHelp() {
   console.log(`jlc-forge — JLC-Forge (立创智板) CLI
@@ -32,6 +34,7 @@ Commands:
     --lenient                     Allow lenient format validate for legacy schemas
     --out <report.md>             Write Before/After Markdown report to file
     --json                        Print full JSON report
+  library <list|fetch> [C-codes]  Inspect or harvest authentic LCSC 3.0 parts via lceda-pro
   --help                          Show this help message`);
 }
 
@@ -195,6 +198,21 @@ async function cmdRepair(target, flags) {
   }
 }
 
+async function cmdLibrary(sub, args, flags) {
+  if (sub === 'list' || !sub) {
+    const parts = listCatalogParts();
+    console.log(JSON.stringify({ count: parts.length, parts }, null, 2));
+    return;
+  }
+  if (sub === 'fetch') {
+    const res = await fetchLcscPartsFromClient(args, { save: true, checkSmt: !flags.offline });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  console.error(`Unknown library subcommand: ${sub}`);
+  process.exitCode = 1;
+}
+
 async function main() {
   const { command, rest, flags } = parseFlags(process.argv.slice(2));
   if (!command || command === '--help' || flags.help) {
@@ -211,6 +229,8 @@ async function main() {
     await cmdReview(rest[0], flags);
   } else if (command === 'repair') {
     await cmdRepair(rest[0], flags);
+  } else if (command === 'library') {
+    await cmdLibrary(rest[0], rest.slice(1), flags);
   } else {
     console.error(`Unknown command: ${command}`);
     printHelp();

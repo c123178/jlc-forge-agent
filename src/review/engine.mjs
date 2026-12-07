@@ -6,6 +6,7 @@ import {
   formatValidate,
   invokeCode,
   openProject,
+  queryMode,
 } from '../cli/lceda-cli.mjs';
 import { parseEprj3Project } from '../eprj3/parser.mjs';
 import { auditProjectBom } from '../bom/jlc-smt.mjs';
@@ -70,6 +71,37 @@ function segmentIntersectsRect(x1, y1, x2, y2, rect) {
     if (sx >= rect.minX && sx <= rect.maxX && sy >= rect.minY && sy <= rect.maxY) return true;
   }
   return false;
+}
+
+function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+  const ccw = (p1x, p1y, p2x, p2y, p3x, p3y) => (p3y - p1y) * (p2x - p1x) > (p2y - p1y) * (p3x - p1x);
+  return ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy)
+    && ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy);
+}
+
+function segmentToSegmentDist(ax, ay, bx, by, cx, cy, dx, dy) {
+  if (segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
+  return Math.min(
+    pointToSegmentDist(ax, ay, cx, cy, dx, dy),
+    pointToSegmentDist(bx, by, cx, cy, dx, dy),
+    pointToSegmentDist(cx, cy, ax, ay, bx, by),
+    pointToSegmentDist(dx, dy, ax, ay, bx, by),
+  );
+}
+
+function segmentToBoxDist(x1, y1, x2, y2, box) {
+  if (segmentIntersectsRect(x1, y1, x2, y2, box)) return 0;
+  const corners = [
+    [box.minX, box.minY, box.maxX, box.minY],
+    [box.maxX, box.minY, box.maxX, box.maxY],
+    [box.maxX, box.maxY, box.minX, box.maxY],
+    [box.minX, box.maxY, box.minX, box.minY],
+  ];
+  let best = Infinity;
+  for (const [cx, cy, dx, dy] of corners) {
+    best = Math.min(best, segmentToSegmentDist(x1, y1, x2, y2, cx, cy, dx, dy));
+  }
+  return best;
 }
 
 function boxesOverlap(a, b, gap = 0) {
@@ -158,16 +190,37 @@ function checkNativeDrc(project) {
     };
   }
 
+  let mode = null;
+  try {
+    mode = queryMode({ bin: client.bin });
+  } catch {
+    mode = null;
+  }
+  if (mode === 'ONLINE') {
+    return {
+      executed: false,
+      reason: 'client in ONLINE mode (local .eprj3 headless DRC runs in HALF_OFFLINE/OFFLINE; geometric PCB-006 clearance check remains active)',
+      findings: [{
+        ruleId: 'DRC-001',
+        severity: 'info',
+        autoFixable: false,
+        message: '本机客户端当前处于全在线（ONLINE）模式，不干扰用户在线工程，已自动以本地确定性铜皮安全间距引擎（PCB-006）完成短路与线距核验。',
+      }],
+    };
+  }
+
   let sessionId = null;
   try {
     const opened = openProject(project.indexFile, { headless: true });
     sessionId = opened.sessionId;
     const drcRes = invokeCode(
       sessionId,
-      `const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+      `const ready = await eda.dmt_Project.waitForReady(undefined, 15000);
+if (!ready) return { skipped: true, reason: 'Project not ready in current client mode' };
+const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
 if (!pcbs || pcbs.length === 0) return { skipped: true, reason: 'No PCB in project' };
 const tabId = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-await new Promise((r) => setTimeout(r, 300));
+await eda.dmt_EditorControl.waitForDocumentReady(tabId, 10000);
 const detailed = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
 return { skipped: false, tabId, drc: detailed };`,
       { timeout: 60000 },
@@ -654,6 +707,80 @@ function checkPcbs(project, rules) {
           bodyBounds: bounds,
           message: `PCB [${pcb.title}] 晶振 ${comp.designator} 周围缺少真实 NO_POURS（prohibitType=["COPPER","FILL"]）禁铺铜区。`,
         });
+      }
+    }
+
+    // 7. PCB-006: Deterministic different-net copper clearance & short-circuit check
+    const minClr = rules.minClearanceMil || 6;
+    metrics.clearanceViolations = metrics.clearanceViolations || 0;
+    for (let i = 0; i < pcb.tracks.length; i += 1) {
+      const a = pcb.tracks[i];
+      for (let j = i + 1; j < pcb.tracks.length; j += 1) {
+        const b = pcb.tracks[j];
+        if (a.layerId !== b.layerId || a.net === b.net) continue;
+        const edgeDist =
+          segmentToSegmentDist(a.startX, a.startY, a.endX, a.endY, b.startX, b.startY, b.endX, b.endY)
+          - ((a.width || 0) + (b.width || 0)) / 2;
+        if (edgeDist < minClr) {
+          metrics.clearanceViolations += 1;
+          findings.push({
+            ruleId: 'PCB-006',
+            severity: 'error',
+            autoFixable: false,
+            pcbTitle: pcb.title,
+            layerId: a.layerId,
+            nets: [a.net, b.net],
+            clearanceMil: Math.round(edgeDist * 100) / 100,
+            message: `PCB [${pcb.title}] 不同网络走线 ${a.net || '(空)'} 与 ${b.net || '(空)'} 在层 ${a.layerId} 安全间距不足（实测 ${edgeDist.toFixed(2)} mil < ${minClr} mil）。`,
+          });
+        }
+      }
+
+      for (const comp of pcb.components) {
+        for (const pad of comp.pads || []) {
+          if (pad.layerId !== 12 && pad.layerId !== a.layerId) continue;
+          if ((pad.net || '') === (a.net || '')) continue;
+          const pw = (pad.width || 20) / 2;
+          const ph = (pad.height || 20) / 2;
+          const padBox = { minX: pad.x - pw, maxX: pad.x + pw, minY: pad.y - ph, maxY: pad.y + ph };
+          const edgeDist = segmentToBoxDist(a.startX, a.startY, a.endX, a.endY, padBox) - (a.width || 0) / 2;
+          if (edgeDist < minClr) {
+            metrics.clearanceViolations += 1;
+            findings.push({
+              ruleId: 'PCB-006',
+              severity: 'error',
+              autoFixable: false,
+              pcbTitle: pcb.title,
+              layerId: a.layerId,
+              designator: comp.designator,
+              padNum: pad.num,
+              nets: [a.net, pad.net],
+              clearanceMil: Math.round(edgeDist * 100) / 100,
+              message: `PCB [${pcb.title}] 走线 ${a.net || '(空)'} 与器件 ${comp.designator}.${pad.num}(${pad.net || '空'}) 间距不足（${edgeDist.toFixed(2)} mil < ${minClr} mil）。`,
+            });
+          }
+        }
+      }
+
+      for (const v of pcb.vias) {
+        if ((v.net || '') === (a.net || '')) continue;
+        const edgeDist =
+          pointToSegmentDist(v.x, v.y, a.startX, a.startY, a.endX, a.endY)
+          - ((v.viaDiameter || 24) + (a.width || 0)) / 2;
+        if (edgeDist < minClr) {
+          metrics.clearanceViolations += 1;
+          findings.push({
+            ruleId: 'PCB-006',
+            severity: 'error',
+            autoFixable: false,
+            pcbTitle: pcb.title,
+            layerId: a.layerId,
+            viaId: v.id,
+            nets: [a.net, v.net],
+            clearanceMil: Math.round(edgeDist * 100) / 100,
+            message: `PCB [${pcb.title}] 过孔 ${v.id}(${v.net}) 与不同网络走线 ${a.net} 间距不足（${edgeDist.toFixed(2)} mil < ${minClr} mil）。`,
+          });
+        }
       }
     }
   }

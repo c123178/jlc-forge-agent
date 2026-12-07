@@ -227,6 +227,34 @@ export function openProject(projectPath, { headless = true, bin, timeoutMs = 600
 }
 
 /**
+ * Open a bare lceda-pro editor session without loading a project (works in all modes including ONLINE).
+ * @param {{ headless?: boolean, bin?: string, timeoutMs?: number }} [options]
+ * @returns {{ sessionId: string, raw: any }}
+ */
+export function openBareEditor({ headless = true, bin, timeoutMs = 30000 } = {}) {
+  const args = ['open', '--headless', headless ? 'true' : 'false'];
+  const { json } = runLceda(args, { bin, timeoutMs });
+  if (!json || json.ok !== true) {
+    throw new Error(`lceda-pro bare open failed: ${JSON.stringify(json?.error || json)}`);
+  }
+  const sessionId = json.value?.sessionId ?? json.value?.id ?? json.value?.session;
+  if (!sessionId) {
+    throw new Error(`lceda-pro open succeeded without sessionId: ${JSON.stringify(json)}`);
+  }
+  return { sessionId: String(sessionId), raw: json };
+}
+
+/**
+ * Query the running lceda-pro run mode (ONLINE / HALF_OFFLINE / OFFLINE).
+ * @param {{ bin?: string }} [options]
+ * @returns {string|null}
+ */
+export function queryMode(options = {}) {
+  const { json } = runLceda(['mode', 'query'], { bin: options.bin, timeoutMs: 15000 });
+  return json?.value?.mode || null;
+}
+
+/**
  * List active lceda-pro editor sessions.
  * @param {{ bin?: string }} [options]
  * @returns {any}
