@@ -9,6 +9,7 @@ import { listCatalogParts } from '../src/library/catalog.mjs';
 import { fetchLcscPartsFromClient } from '../src/library/lcsc-importer.mjs';
 import { compileWish } from '../src/compiler/wish-compiler.mjs';
 import { formatReviseMarkdown, reviseProject } from '../src/compiler/revise-engine.mjs';
+import { runEvalCli } from '../eval/run-eval.mjs';
 
 function printHelp() {
   console.log(`jlc-forge — JLC-Forge (立创智板) CLI
@@ -49,6 +50,11 @@ Commands:
     --online-bom                  Verify BOM online after ECO
     --out <report.md>             Write ECO Markdown report to file
     --json                        Print full JSON report
+  eval [options]                  Run multi-vendor 3-task LLM Agent compatibility benchmark
+    --vendors <auto|all|list>     Vendors to evaluate (default: auto-detected configured keys/CLIs)
+    --prefer-cli                  Prefer local codex/claude CLIs over REST keys
+    --out <matrix.md>             Compatibility matrix output path
+    --json                        Print JSON summary
   library <list|fetch> [C-codes]  Inspect or harvest authentic LCSC 3.0 parts via lceda-pro
   --help                          Show this help message`);
 }
@@ -310,6 +316,21 @@ async function main() {
     await cmdWish(rest.join(' '), flags);
   } else if (command === 'revise') {
     await cmdRevise(rest[0], flags);
+  } else if (command === 'eval') {
+    const res = await runEvalCli({
+      vendors: typeof flags.vendors === 'string' ? flags.vendors : 'auto',
+      preferCli: Boolean(flags['prefer-cli']),
+      out: typeof flags.out === 'string' ? flags.out : undefined,
+      json: Boolean(flags.json),
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`Multi-Vendor Eval -> ${res.matrix.liveVerifiedCount}/${res.matrix.totalRegistered} live verified (${res.matrix.outPath})`);
+      for (const r of res.runs) {
+        console.log(`  [${r.status}] ${r.vendor} (${r.model || '-'}) ${r.passedTasks ?? 0}/${r.totalTasks ?? 3}`);
+      }
+    }
   } else if (command === 'library') {
     await cmdLibrary(rest[0], rest.slice(1), flags);
   } else {

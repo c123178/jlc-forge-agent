@@ -1,0 +1,3 @@
+{"type":"DOCHEAD"}||{"docType":"SCH","client":"c1cf322c07fa0591","uuid":"145affe1ad1e83b5","updateTime":1796646355465,"version":"1796646355465","editVersion":"2.3.0","user":{}}|
+{"type":"META","ticket":1,"id":"META"}||{"title":"Schematic1","source":"","board":"6525d1f03d73ed33","zIndex":null}|
+{"type":"RULE","ticket":2,"id":"[\"RULE\",\"TRACK\",\"copperThickness1oz\"]"}||{"ruleState":"DEFAULT","ruleContext":{"unit":"mm","track":{"isOpen":true,"content":[{"layerId":1,"stroDef":0.254,"stroMax":2.54,"stroMin":0.127}]}}}|
