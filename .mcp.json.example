@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "easyeda-pro": {
+      "command": "E:\\lceda-pro\\lceda-pro.exe",
+      "args": ["--mcp", "stdio"],
+      "env": {
+        "TEMP": "D:\\CodexData\\tmp",
+        "TMP": "D:\\CodexData\\tmp"
+      }
+    }
+  }
+}

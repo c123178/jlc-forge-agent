@@ -1,6 +1,6 @@
 {
   "name": "jlc-forge-agent",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "JLC-Forge (立创智板) — 面向窄域量产板卡的许愿式生成、增量改版与产线级 DFM 原地自修复 Agent Skill",
   "type": "module",
   "license": "MIT",
@@ -9,7 +9,9 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "doctor": "node bin/jlc-forge.mjs doctor"
+    "doctor": "node bin/jlc-forge.mjs doctor",
+    "cases": "node examples/run-all-cases.mjs",
+    "eval": "node eval/run-eval.mjs --vendors auto"
   },
   "engines": {
     "node": ">=20.0.0"
