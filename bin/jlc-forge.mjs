@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { detectClient, doctor, formatValidate } from '../src/cli/lceda-cli.mjs';
 import { parseEprj3Project } from '../src/eprj3/parser.mjs';
+import { formatReviewMarkdown, reviewProject } from '../src/review/engine.mjs';
+import { formatRepairMarkdown, repairProject } from '../src/fixer/repair.mjs';
 
 function printHelp() {
   console.log(`jlc-forge — JLC-Forge (立创智板) CLI
@@ -16,6 +18,20 @@ Commands:
   validate <eprj3-path> [options] Run official lceda-pro format validate on all .esch2/.epcb2 files
     --lenient                     Downgrade missing newer schema fields to warnings
     --json                        Print full JSON output
+  review <eprj3-path> [options]   Run 12-rule production DFM & Design Review
+    --online-bom                  Query live JLCPCB public SMT stock & base-library status
+    --native-drc                  Run headless JLCEDA Pro eda.pcb_Drc.checkDetailed
+    --lenient                     Run format validate in lenient mode
+    --rules <rules.json>          Custom threshold overrides
+    --out <report.md>             Write Markdown report to file
+    --json                        Print full JSON report
+  repair <eprj3-path> [options]   Transactionally auto-repair safe defects in-place and re-verify
+    --online-bom                  Include live JLCPCB SMT stock audit
+    --native-drc                  Run headless native DRC after repair
+    --no-fix-net-typos            Skip automatic single-pin net typo repair
+    --lenient                     Allow lenient format validate for legacy schemas
+    --out <report.md>             Write Before/After Markdown report to file
+    --json                        Print full JSON report
   --help                          Show this help message`);
 }
 
@@ -129,7 +145,57 @@ function cmdValidate(target, flags) {
   if (!allOk) process.exitCode = 1;
 }
 
-function main() {
+async function cmdReview(target, flags) {
+  if (!target) {
+    console.error('Error: missing <eprj3-path>');
+    process.exitCode = 1;
+    return;
+  }
+  const report = await reviewProject(target, {
+    onlineBom: Boolean(flags['online-bom']),
+    nativeDrc: Boolean(flags['native-drc']),
+    lenientFormat: Boolean(flags.lenient),
+    rulesPath: typeof flags.rules === 'string' ? flags.rules : undefined,
+  });
+  const md = formatReviewMarkdown(report);
+  if (typeof flags.out === 'string') {
+    fs.mkdirSync(path.dirname(path.resolve(flags.out)), { recursive: true });
+    fs.writeFileSync(flags.out, md, 'utf8');
+  }
+  if (flags.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(md);
+  }
+  if (!report.productionGatePassed) process.exitCode = 1;
+}
+
+async function cmdRepair(target, flags) {
+  if (!target) {
+    console.error('Error: missing <eprj3-path>');
+    process.exitCode = 1;
+    return;
+  }
+  const res = await repairProject(target, {
+    onlineBom: Boolean(flags['online-bom']),
+    nativeDrc: Boolean(flags['native-drc']),
+    fixNetTypos: !flags['no-fix-net-typos'],
+    strictFormat: !flags.lenient,
+    rulesPath: typeof flags.rules === 'string' ? flags.rules : undefined,
+  });
+  const md = formatRepairMarkdown(res);
+  if (typeof flags.out === 'string') {
+    fs.mkdirSync(path.dirname(path.resolve(flags.out)), { recursive: true });
+    fs.writeFileSync(flags.out, md, 'utf8');
+  }
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    console.log(md);
+  }
+}
+
+async function main() {
   const { command, rest, flags } = parseFlags(process.argv.slice(2));
   if (!command || command === '--help' || flags.help) {
     printHelp();
@@ -141,6 +207,10 @@ function main() {
     cmdInspect(rest[0], flags);
   } else if (command === 'validate') {
     cmdValidate(rest[0], flags);
+  } else if (command === 'review') {
+    await cmdReview(rest[0], flags);
+  } else if (command === 'repair') {
+    await cmdRepair(rest[0], flags);
   } else {
     console.error(`Unknown command: ${command}`);
     printHelp();
@@ -148,4 +218,7 @@ function main() {
   }
 }
 
-main();
+main().catch((err) => {
+  console.error(err.stack || err.message);
+  process.exitCode = 1;
+});
