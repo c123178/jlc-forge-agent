@@ -7,6 +7,8 @@ import { formatReviewMarkdown, reviewProject } from '../src/review/engine.mjs';
 import { formatRepairMarkdown, repairProject } from '../src/fixer/repair.mjs';
 import { listCatalogParts } from '../src/library/catalog.mjs';
 import { fetchLcscPartsFromClient } from '../src/library/lcsc-importer.mjs';
+import { compileWish } from '../src/compiler/wish-compiler.mjs';
+import { formatReviseMarkdown, reviseProject } from '../src/compiler/revise-engine.mjs';
 
 function printHelp() {
   console.log(`jlc-forge — JLC-Forge (立创智板) CLI
@@ -33,6 +35,19 @@ Commands:
     --no-fix-net-typos            Skip automatic single-pin net typo repair
     --lenient                     Allow lenient format validate for legacy schemas
     --out <report.md>             Write Before/After Markdown report to file
+    --json                        Print full JSON report
+  wish "<prompt>" --out <dir>     Compile natural-language wish to verified .eprj3 (SCH + PCB + BOM)
+    --domain <domain>             Explicit domain: typec-ldo-power|ne555-astable|i2c-sensor-hub|mcu-min-system
+    --name <slug>                 Short ASCII project slug
+    --online-bom                  Verify BOM against live JLCPCB public SMT API
+    --json                        Print full JSON result
+  revise <eprj3-path> [options]   Constraint-preserving incremental ECO revision on existing .eprj3
+    --prompt "<instruction>"      Natural-language ECO (e.g. "扩板至48x30mm，5V线宽加宽至26mil，版本REV 1.1")
+    --width-mm <n> --height-mm <n> Explicit new board dimensions (refuses if unsafe shrink)
+    --widen-net <NET:MIL>         Explicit net trace width (e.g. 5V:26)
+    --version <label>             Silkscreen version label (e.g. "REV 1.1")
+    --online-bom                  Verify BOM online after ECO
+    --out <report.md>             Write ECO Markdown report to file
     --json                        Print full JSON report
   library <list|fetch> [C-codes]  Inspect or harvest authentic LCSC 3.0 parts via lceda-pro
   --help                          Show this help message`);
@@ -213,6 +228,68 @@ async function cmdLibrary(sub, args, flags) {
   process.exitCode = 1;
 }
 
+async function cmdWish(promptArg, flags) {
+  const prompt = promptArg || (typeof flags.prompt === 'string' ? flags.prompt : '');
+  const outDir = typeof flags.out === 'string' ? flags.out : '';
+  if (!prompt || !outDir) {
+    console.error('Error: usage: jlc-forge wish "<prompt>" --out <dir>');
+    process.exitCode = 1;
+    return;
+  }
+  const res = await compileWish(prompt, outDir, {
+    domain: typeof flags.domain === 'string' ? flags.domain : undefined,
+    projectName: typeof flags.name === 'string' ? flags.name : undefined,
+    onlineBom: Boolean(flags['online-bom']),
+  });
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else if (!res.supported) {
+    console.log(`⛔ [UNSUPPORTED_DOMAIN] ${res.reason}`);
+    if (res.suggestion) console.log(`建议: ${res.suggestion}`);
+  } else {
+    console.log(`✅ Wish compiled [${res.domain}] -> ${res.indexFile}`);
+    console.log(`  Format Validate: ${res.formatChecks.map((c) => `${c.file}:${c.errors}err`).join(', ')}`);
+    console.log(`  DFM Gate: ${res.review.productionGatePassed ? 'PASS' : 'FAIL'} (errors=${res.review.counts.error}, warnings=${res.review.counts.warning})`);
+  }
+  if (!res.supported || !res.ok) process.exitCode = 1;
+}
+
+async function cmdRevise(target, flags) {
+  if (!target) {
+    console.error('Error: missing <eprj3-path>');
+    process.exitCode = 1;
+    return;
+  }
+  const ecoSpec = {};
+  if (flags['width-mm'] && flags['height-mm']) {
+    ecoSpec.resizeBoard = { widthMm: Number(flags['width-mm']), heightMm: Number(flags['height-mm']) };
+  }
+  if (typeof flags['widen-net'] === 'string' && flags['widen-net'].includes(':')) {
+    const [net, w] = flags['widen-net'].split(':');
+    ecoSpec.widenNet = { net: net.trim().toUpperCase(), widthMil: Number(w) };
+  }
+  if (typeof flags.version === 'string') {
+    ecoSpec.versionLabel = flags.version;
+  }
+  const res = await reviseProject(target, {
+    prompt: typeof flags.prompt === 'string' ? flags.prompt : undefined,
+    ecoSpec: Object.keys(ecoSpec).length > 0 ? ecoSpec : undefined,
+    onlineBom: Boolean(flags['online-bom']),
+    strictFormat: !flags.lenient,
+  });
+  const md = formatReviseMarkdown(res);
+  if (typeof flags.out === 'string') {
+    fs.mkdirSync(path.dirname(path.resolve(flags.out)), { recursive: true });
+    fs.writeFileSync(flags.out, md, 'utf8');
+  }
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    console.log(md);
+  }
+  if (!res.ok) process.exitCode = 1;
+}
+
 async function main() {
   const { command, rest, flags } = parseFlags(process.argv.slice(2));
   if (!command || command === '--help' || flags.help) {
@@ -229,6 +306,10 @@ async function main() {
     await cmdReview(rest[0], flags);
   } else if (command === 'repair') {
     await cmdRepair(rest[0], flags);
+  } else if (command === 'wish') {
+    await cmdWish(rest.join(' '), flags);
+  } else if (command === 'revise') {
+    await cmdRevise(rest[0], flags);
   } else if (command === 'library') {
     await cmdLibrary(rest[0], rest.slice(1), flags);
   } else {

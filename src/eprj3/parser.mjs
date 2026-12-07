@@ -764,6 +764,7 @@ function parsePcbDocument(filePath, pcbMeta) {
       const devUuid = cAttrs.Device || devMeta?.uuid || null;
       const dev = devUuid ? devicesByUuid.get(devUuid) : null;
 
+      const compRot90 = Math.abs(Math.round(d.angle || 0) % 180) === 90;
       const worldPads = (fp?.pads || []).map((p) => {
         const wPos = transformPcbPoint(p.centerX, p.centerY, d);
         const padNet = padNetMap.get(`${atom.id}:${p.num}`)
@@ -778,8 +779,8 @@ function parsePcbDocument(filePath, pcbMeta) {
           x: wPos.x,
           y: wPos.y,
           layerId: padLayer,
-          width: p.width,
-          height: p.height,
+          width: compRot90 ? p.height : p.width,
+          height: compRot90 ? p.width : p.height,
           holeDiameter: p.holeDiameter,
           net: padNet,
         };

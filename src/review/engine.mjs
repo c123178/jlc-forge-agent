@@ -314,7 +314,7 @@ function checkSchematics(project, rules) {
 
     // SCH-002: Single-pin isolated named nets (possible net typo like GNDD vs GND)
     for (const n of s.nets) {
-      if (n.name.startsWith('NET_ANON_')) continue;
+      if (n.name.startsWith('NET_ANON_') || /^NC_/i.test(n.name)) continue;
       const isKnownRail = isPowerNet(n.name, rules) || isGroundNet(n.name, rules) || powerFlagNetSet.has(n.name);
       if (n.pins.length === 1 && n.explicitNames.length > 0 && !isKnownRail) {
         const hasSameNetElsewhere = project.schematics.some((other) =>
