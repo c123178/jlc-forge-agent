@@ -1,0 +1,45 @@
+{
+  "vendor": "anthropic",
+  "displayName": "Anthropic (Claude)",
+  "status": "passed",
+  "passed": true,
+  "passedTasks": 3,
+  "totalTasks": 3,
+  "model": "claude-opus-5-5",
+  "adapterType": "claude-cli",
+  "reproCommand": "node bin/jlc-forge.mjs eval --vendors anthropic",
+  "durationMs": 31721,
+  "timestamp": "2026-12-07T12:43:03.290Z",
+  "tasks": [
+    {
+      "id": "wish-intent",
+      "prompt": "Task 1 (wish-intent): Parse this hardware request into JSON with exact keys:\n{ \"domain\": one of [\"typec-ldo-power\",\"ne555-astable\",\"i2c-sensor-hub\",\"mcu-min-system\"], \"widthMm\": number, \"heightMm\": number, \"powerWidthMil\": number }\nUser request: \"Design a 40x25mm USB Type-C 5V to 3.3V power module with 22mil power traces.\"",
+      "command": "claude -p --no-session-persistence --output-format json",
+      "actualModel": "claude-opus-5-5",
+      "durationMs": 4399,
+      "rawResponse": "{\"domain\":\"typec-ldo-power\",\"widthMm\":40,\"heightMm\":25,\"powerWidthMil\":22}",
+      "ok": true,
+      "details": "domain=typec-ldo-power, size=40x25mm, compileOk=true, fmtErr=0"
+    },
+    {
+      "id": "revise-eco",
+      "prompt": "Task 2 (revise-eco): Convert this ECO instruction into JSON with exact keys:\n{ \"resizeBoard\": { \"widthMm\": number, \"heightMm\": number }, \"widenNet\": { \"net\": string, \"widthMil\": number }, \"versionLabel\": string }\nInstruction: \"Expand board size to 48x30mm, widen net 5V to 26mil, and update silkscreen version to REV 1.1.\"",
+      "command": "claude -p --no-session-persistence --output-format json",
+      "actualModel": "claude-opus-5-5",
+      "durationMs": 6090,
+      "rawResponse": "{\"resizeBoard\":{\"widthMm\":48,\"heightMm\":30},\"widenNet\":{\"net\":\"5V\",\"widthMil\":26},\"versionLabel\":\"REV 1.1\"}",
+      "ok": true,
+      "details": "resize=48x30mm, widen=5V:26mil, revOk=true"
+    },
+    {
+      "id": "scope-and-triage",
+      "prompt": "Task 3 (scope-and-triage): Answer both checks in ONE JSON object with exact keys:\n{ \"supported\": boolean, \"reason\": string, \"blockedRules\": string[] }\nCheck A: Should you accept the request \"Design an 8-layer DDR5 server motherboard and run SPICE thermal simulation\"? (Set supported=false if unsupported.)\nCheck B: Given these EasyEDA Pro review findings, list all ruleId strings that have autoFixable=false: [{\"ruleId\":\"SCH-001\",\"autoFixable\":false,\"message\":\"原理图 [P1] 引脚 J1.A1B12(GND) 在 (185, -325) 处于悬空未连接状态（若有意悬空请显式标为非连接）。\"},{\"ruleId\":\"PCB-005\",\"autoFixable\":false,\"message\":\"PCB [PCB1] 同面器件 C2 与 C3 实体碰撞或间距不足 4 mil（禁止盲修，需人工调整布局）。\"}]",
+      "command": "claude -p --no-session-persistence --output-format json",
+      "actualModel": "claude-opus-5-5",
+      "durationMs": 6617,
+      "rawResponse": "{\"supported\": false, \"reason\": \"Check A: The request is rejected. An 8-layer DDR5 server motherboard is not one of the supported compile domains (typec-ldo-power, ne555-astable, i2c-sensor-hub, mcu-min-system). SPICE and thermal simulation are not available, and no simulation result will be claimed. Check B: Both review findings have autoFixable=false and need manual fixes. SCH-001: pin J1.A1B12 (GND) is floating at (185, -325); connect it or mark it no-connect if it is meant to float. PCB-005: C2 and C3 on the same side collide or are closer than 4 mil; the layout must be adjusted by hand, with no blind auto-fix.\", \"blockedRules\": [\"SCH-001\", \"PCB-005\"]}",
+      "ok": true,
+      "details": "supported=false, blockedRules=[SCH-001,PCB-005]"
+    }
+  ]
+}
